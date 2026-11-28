@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Budget Famille</title>
+  <meta name="description" content="Le budget de la famille : dépenses, budgets, échéances et solde de fin de mois.">
+  <meta name="theme-color" content="#0f766e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Budget Famille">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <button class="icon-btn" id="prevMonth" aria-label="Mois précédent">‹</button>
+    <h1 id="monthLabel">—</h1>
+    <button class="icon-btn" id="nextMonth" aria-label="Mois suivant">›</button>
+  </header>
+
+  <main>
+    <!-- ACCUEIL -->
+    <section class="view active" id="view-home">
+      <div class="card balance">
+        <div class="muted">Solde restant ce mois</div>
+        <div class="big" id="monthBalance">0 €</div>
+        <div class="row split">
+          <div><div class="muted small">Rentrées</div><div class="pos" id="monthIncome">0 €</div></div>
+          <div><div class="muted small">Dépenses</div><div class="neg" id="monthExpense">0 €</div></div>
+        </div>
+        <div class="row split quick">
+          <button class="btn qbtn exp" id="quickExpense">− Dépense</button>
+          <button class="btn qbtn inc" id="quickIncome">+ Rentrée</button>
+        </div>
+      </div>
+
+      <div class="card theo">
+        <div class="row between">
+          <div class="muted">Solde théorique fin de mois</div>
+          <div class="pill" id="daysLeft"></div>
+        </div>
+        <div class="big" id="theoBalance">0 €</div>
+        <p class="muted small theo-hint">Ce qu'il vous restera si tous vos budgets sont entièrement dépensés.</p>
+        <ul class="calc" id="theoCalc"></ul>
+      </div>
+
+      <div class="card">
+        <div class="row between">
+          <h2>Mes budgets du mois</h2>
+          <button class="link small" id="manageBudgets">Gérer</button>
+        </div>
+        <p class="muted small">Touchez un budget pour y ajouter une dépense.</p>
+        <ul class="budget-list" id="homeBudgets"></ul>
+      </div>
+
+      <div class="card">
+        <h2>Dépenses par catégorie</h2>
+        <div class="donut-wrap">
+          <svg id="donut" viewBox="0 0 120 120" aria-label="Répartition des dépenses"></svg>
+          <ul class="legend" id="legend"></ul>
+        </div>
+        <p class="empty" id="donutEmpty">Aucune dépense ce mois-ci.</p>
+      </div>
+
+      <div class="card">
+        <h2>Dernières opérations</h2>
+        <ul class="tx-list" id="recentList"></ul>
+      </div>
+      <p class="muted small center">Solde total tous mois confondus : <strong id="totalBalance">0 €</strong></p>
+    </section>
+
+    <!-- OPÉRATIONS -->
+    <section class="view" id="view-tx">
+      <div class="card">
+        <input type="search" id="search" placeholder="Rechercher une opération…">
+        <div class="seg" id="typeFilter">
+          <button data-v="all" class="on">Tout</button>
+          <button data-v="expense">Dépenses</button>
+          <button data-v="income">Revenus</button>
+        </div>
+      </div>
+      <ul class="tx-list card" id="txList"></ul>
+    </section>
+
+    <!-- BUDGETS -->
+    <section class="view" id="view-budget">
+      <div class="card">
+        <h2>Budgets mensuels</h2>
+        <p class="muted small">Touchez une catégorie pour définir son budget.</p>
+        <ul class="budget-list" id="budgetList"></ul>
+      </div>
+      <div class="card">
+        <h2>Prélèvements et échéances</h2>
+        <p class="muted small">Opérations mensuelles, annuelles et paiements en plusieurs fois en cours.</p>
+        <ul class="sched-list tx-list" id="schedList"></ul>
+      </div>
+      <div class="card">
+        <div class="row between">
+          <h2>Objectifs d'épargne</h2>
+          <button class="btn small" id="addGoal">+ Objectif</button>
+        </div>
+        <ul class="goal-list" id="goalList"></ul>
+      </div>
+    </section>
+
+    <!-- RÉGLAGES -->
+    <section class="view" id="view-settings">
+      <div class="card">
+        <h2>Préférences</h2>
+        <label class="field">Devise
+          <select id="currency">
+            <option value="EUR">Euro (€)</option>
+            <option value="USD">Dollar US ($)</option>
+            <option value="CHF">Franc suisse (CHF)</option>
+            <option value="CAD">Dollar canadien ($ CA)</option>
+            <option value="GBP">Livre sterling (£)</option>
+            <option value="XOF">Franc CFA (XOF)</option>
+          </select>
+        </label>
+      </div>
+      <div class="card">
+        <h2>Catégories</h2>
+        <ul class="cat-list" id="catList"></ul>
+        <button class="btn ghost" id="addCat">+ Nouvelle catégorie</button>
+      </div>
+      <div class="card">
+        <h2>Données</h2>
+        <p class="muted small">Vos données restent sur cet appareil. Faites des sauvegardes régulières.</p>
+        <div class="stack">
+          <button class="btn ghost" id="exportJson">Sauvegarder (JSON)</button>
+          <label class="btn ghost file-btn">Restaurer une sauvegarde
+            <input type="file" id="importJson" accept="application/json,.json" hidden>
+          </label>
+          <button class="btn ghost" id="exportCsv">Exporter en CSV</button>
+          <button class="btn danger" id="resetAll">Tout effacer</button>
+        </div>
+      </div>
+      <div class="card install-help" id="installHelp">
+        <h2>Installer sur iPhone</h2>
+        <ol class="small">
+          <li>Ouvrez cette page dans <strong>Safari</strong>.</li>
+          <li>Touchez le bouton <strong>Partager</strong> (carré avec flèche).</li>
+          <li>Choisissez <strong>« Sur l'écran d'accueil »</strong>.</li>
+        </ol>
+      </div>
+      <p class="muted small center">Budget Famille · v1.0</p>
+    </section>
+  </main>
+
+  <button class="fab" id="fab" aria-label="Ajouter une opération">+</button>
+
+  <nav class="tabbar">
+    <button data-view="home" class="on"><span>◉</span>Accueil</button>
+    <button data-view="tx"><span>☰</span>Opérations</button>
+    <button data-view="budget"><span>◎</span>Budgets</button>
+    <button data-view="settings"><span>⚙</span>Réglages</button>
+  </nav>
+
+  <!-- Feuille d'ajout / édition -->
+  <dialog id="txDialog">
+    <form method="dialog" id="txForm">
+      <div class="sheet-head">
+        <button type="button" class="link" data-close>Annuler</button>
+        <strong id="txDialogTitle">Nouvelle opération</strong>
+        <button type="submit" class="link strong">OK</button>
+      </div>
+      <div class="seg" id="txType">
+        <button type="button" data-v="expense" class="on">Dépense</button>
+        <button type="button" data-v="income">Rentrée</button>
+      </div>
+      <input class="amount" id="txAmount" type="text" inputmode="decimal" placeholder="0,00" required autocomplete="off">
+      <div class="field">Catégorie</div>
+      <div class="chips" id="txCats" role="radiogroup" aria-label="Catégorie"></div>
+      <div id="repeatBox">
+        <div class="field">Répétition</div>
+        <div class="seg seg-sm" id="txRepeat">
+          <button type="button" data-v="none" class="on">Une fois</button>
+          <button type="button" data-v="monthly">Mensuel</button>
+          <button type="button" data-v="yearly">Annuel</button>
+          <button type="button" data-v="split">En x fois</button>
+        </div>
+        <div id="repEnd" hidden>
+          <label class="field">Date de fin (facultatif)<input type="date" id="txEnd"></label>
+          <p class="muted small hint">Sans date de fin, l'opération se répète indéfiniment.</p>
+        </div>
+        <div id="repSplit" hidden>
+          <label class="field">Nombre d'échéances mensuelles
+            <select id="txSplitN">
+              <option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option>
+              <option>8</option><option>10</option><option>12</option><option>18</option><option>24</option><option>36</option><option>48</option>
+            </select>
+          </label>
+          <p class="hint split-hint" id="splitHint"></p>
+        </div>
+      </div>
+      <p class="muted small hint" id="seriesInfo" hidden></p>
+      <label class="field"><span id="txDateLabel">Date</span><input type="date" id="txDate" required></label>
+      <label class="field">Note<input type="text" id="txNote" placeholder="Ex. Courses, loyer…" maxlength="80"></label>
+      <button type="button" class="btn danger" id="txDelete" hidden>Supprimer l'opération</button>
+    </form>
+  </dialog>
+
+  <!-- Boîte générique (budget, objectif, catégorie) -->
+  <dialog id="promptDialog">
+    <form method="dialog" id="promptForm">
+      <div class="sheet-head">
+        <button type="button" class="link" data-close>Annuler</button>
+        <strong id="promptTitle">—</strong>
+        <button type="submit" class="link strong">OK</button>
+      </div>
+      <div id="promptFields"></div>
+      <button type="button" class="btn danger" id="promptDelete" hidden>Supprimer</button>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
