@@ -8,7 +8,8 @@ sans App Store ni Mac. Elle s'installe depuis Safari et fonctionne hors ligne.
   **solde théorique de fin de mois** (solde restant − budgets non encore dépensés ± prélèvements et échéances à venir),
   budgets du mois (Courses, Alimentation, Loisirs, Baby-sitter, Carburant, Abonnements…) : toucher un budget ajoute une dépense dedans.
 - **Sous-catégories** : **Alimentation** contient 🍔 Fast food, 🍩 Plaisirs sucrés et 🍽️ Resto ;
-  elles comptent dans le budget Alimentation, avec le détail par sous-catégorie.
+  **Transport** contient 🛡️ Assurances et 🔧 Entretien.
+  Elles comptent dans le budget de leur catégorie, avec le détail par sous-catégorie.
   Toute catégorie peut en avoir (Réglages → Catégories).
 - **Opérations** : ajout en 2 gestes (montant + catégorie en icône), modification, suppression, recherche, filtre dépenses / rentrées.
 - **Répétition** d'une opération :

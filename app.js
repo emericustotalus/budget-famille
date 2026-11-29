@@ -16,7 +16,10 @@ const DEFAULT_CATEGORIES = [
   ] },
   { id: 'abonnements', name: 'Abonnements', icon: '📺', color: '#e11d48', type: 'expense' },
   { id: 'factures', name: 'Factures', icon: '💡', color: '#0891b2', type: 'expense' },
-  { id: 'transport', name: 'Transport', icon: '🚗', color: '#4f46e5', type: 'expense' },
+  { id: 'transport', name: 'Transport', icon: '🚗', color: '#4f46e5', type: 'expense', subs: [
+    { id: 'assurances', name: 'Assurances', icon: '🛡️' },
+    { id: 'entretien', name: 'Entretien', icon: '🔧' },
+  ] },
   { id: 'sante', name: 'Santé', icon: '💊', color: '#dc2626', type: 'expense' },
   { id: 'dons', name: 'Dons', icon: '🤝', color: '#65a30d', type: 'expense' },
   { id: 'autre', name: 'Autre', icon: '📦', color: '#64748b', type: 'expense' },
@@ -27,7 +30,7 @@ const DEFAULT_CATEGORIES = [
 const PALETTE = ['#0f766e', '#2563eb', '#7c3aed', '#db2777', '#d97706', '#0891b2', '#65a30d', '#dc2626', '#4f46e5', '#64748b'];
 
 function freshState() {
-  return { v: 4, currency: 'EUR', categories: structuredClone(DEFAULT_CATEGORIES), tx: [], budgets: {}, goals: [] };
+  return { v: 5, currency: 'EUR', categories: structuredClone(DEFAULT_CATEGORIES), tx: [], budgets: {}, goals: [] };
 }
 
 function load() {
@@ -63,8 +66,20 @@ function validate(s) {
   if ((s.v || 1) < 4 && !s.categories.some(c => c.id === 'alimentation')) {
     s.categories.push(structuredClone(DEFAULT_CATEGORIES.find(c => c.id === 'alimentation')));
   }
+  // Migration v4 → v5 : sous-catégories Assurances et Entretien dans Transport
+  if ((s.v || 1) < 5) {
+    const def = DEFAULT_CATEGORIES.find(c => c.id === 'transport');
+    const tr = s.categories.find(c => c.id === 'transport');
+    if (!tr) s.categories.push(structuredClone(def));
+    else {
+      tr.subs = Array.isArray(tr.subs) ? tr.subs : [];
+      for (const d of def.subs) {
+        if (!tr.subs.some(x => x.id === d.id || x.name.toLowerCase() === d.name.toLowerCase())) tr.subs.push({ ...d });
+      }
+    }
+  }
   return {
-    v: 4,
+    v: 5,
     currency: typeof s.currency === 'string' ? s.currency : 'EUR',
     categories: s.categories,
     tx: s.tx.filter(t => t && Number.isFinite(t.amount) && /^\d{4}-\d{2}-\d{2}$/.test(t.date)),
