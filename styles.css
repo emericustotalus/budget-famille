@@ -205,3 +205,21 @@ dialog form { padding: 8px 16px calc(var(--safe-b) + 20px); }
 .chips.subs .chip.on { border-style: solid; border-color: var(--accent); }
 .bl-subs { font-size: 12px; color: var(--muted); margin-top: 4px; line-height: 1.5; }
 .cat-list li > span:nth-child(2) { flex: 1; min-width: 0; }
+
+/* Périodes de paie v1.4 */
+h1.period { text-transform: none; font-size: 16px; }
+.pay-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.pay-list li { display: flex; align-items: center; justify-content: space-between; gap: 4px; background: var(--bg); border-radius: 10px; padding: 6px 6px 6px 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.pay-list li.past { color: var(--muted); }
+.pay-list li.next { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.pay-list li .x { border: 0; background: none; color: var(--muted); font-size: 18px; width: 32px; height: 32px; cursor: pointer; }
+.pay-list .yr { grid-column: 1 / -1; background: none; padding: 8px 0 0; font-size: 12px; color: var(--muted); font-weight: 600; }
+.pay-add { margin-top: 10px; }
+.pay-add input { flex: 1; padding: 9px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); min-height: 44px; }
+.bulk { margin-top: 12px; }
+.bulk summary { color: var(--accent); font-weight: 600; font-size: 14px; cursor: pointer; padding: 6px 0; }
+.bulk textarea { width: 100%; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); padding: 10px 12px; font: inherit; color: var(--text); margin: 6px 0 8px; resize: vertical; }
+.pay-warn { background: #fef3c7; color: #92400e; border-radius: 10px; padding: 8px 12px; font-size: 13px; margin: 8px 0 0; }
+@media (prefers-color-scheme: dark) { .pay-warn { background: #422006; color: #fcd34d; } }
+.calc li span:last-child, .pill { white-space: nowrap; }
+.theo .row.between { align-items: flex-start; }

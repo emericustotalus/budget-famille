@@ -12,6 +12,9 @@ sans App Store ni Mac. Elle s'installe depuis Safari et fonctionne hors ligne.
   **Virement** (👤 Perso, ↩️ Remboursement) est proposé à la fois en dépense et en rentrée.
   Elles comptent dans le budget de leur catégorie, avec le détail par sous-catégorie.
   Toute catégorie peut en avoir (Réglages → Catégories).
+- **Périodes de paie** : saisissez vos jours de paie (Réglages → Jours de paie, une date ou toute l'année d'un coup).
+  Chaque période va du jour de paie à la veille de la suivante ; l'accueil affiche le solde restant depuis la paie,
+  le **solde théorique avant la prochaine paie** et le nombre de jours avant la paie. Sans date saisie : mois calendaires.
 - **Opérations** : ajout en 2 gestes (montant + catégorie en icône), modification, suppression, recherche, filtre dépenses / rentrées.
 - **Répétition** d'une opération :
   - **Mensuel**, avec une **date de fin** facultative (crèche jusqu'en juin, crédit…) ;

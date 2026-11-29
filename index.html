@@ -26,7 +26,7 @@
     <!-- ACCUEIL -->
     <section class="view active" id="view-home">
       <div class="card balance">
-        <div class="muted">Solde restant ce mois</div>
+        <div class="muted" id="balLabel">Solde restant ce mois</div>
         <div class="big" id="monthBalance">0 €</div>
         <div class="row split">
           <div><div class="muted small">Rentrées</div><div class="pos" id="monthIncome">0 €</div></div>
@@ -40,17 +40,17 @@
 
       <div class="card theo">
         <div class="row between">
-          <div class="muted">Solde théorique fin de mois</div>
+          <div class="muted" id="theoLabel">Solde théorique fin de mois</div>
           <div class="pill" id="daysLeft"></div>
         </div>
         <div class="big" id="theoBalance">0 €</div>
-        <p class="muted small theo-hint">Ce qu'il vous restera si tous vos budgets sont entièrement dépensés.</p>
+        <p class="muted small theo-hint" id="theoHint">Ce qu'il vous restera si tous vos budgets sont entièrement dépensés.</p>
         <ul class="calc" id="theoCalc"></ul>
       </div>
 
       <div class="card">
         <div class="row between">
-          <h2>Mes budgets du mois</h2>
+          <h2>Mes budgets</h2>
           <button class="link small" id="manageBudgets">Gérer</button>
         </div>
         <p class="muted small">Touchez un budget pour y ajouter une dépense.</p>
@@ -89,7 +89,7 @@
     <!-- BUDGETS -->
     <section class="view" id="view-budget">
       <div class="card">
-        <h2>Budgets mensuels</h2>
+        <h2 id="budgetsTitle">Budgets mensuels</h2>
         <p class="muted small">Touchez une catégorie pour définir son budget.</p>
         <ul class="budget-list" id="budgetList"></ul>
       </div>
@@ -122,6 +122,23 @@
           </select>
         </label>
       </div>
+      <div class="card" id="payCard">
+        <h2>Jours de paie</h2>
+        <p class="muted small">Chaque période commence le jour de la paie et se termine la veille de la suivante.
+          Sans date saisie, l'app fonctionne par mois calendaire.</p>
+        <p class="pay-warn" id="payWarn" hidden></p>
+        <ul class="pay-list" id="payList"></ul>
+        <div class="row pay-add">
+          <input type="date" id="payDate" aria-label="Date de paie">
+          <button class="btn small" id="payAdd">Ajouter</button>
+        </div>
+        <details class="bulk">
+          <summary>Saisir toute l'année d'un coup</summary>
+          <p class="muted small">Collez ou tapez les dates (jj/mm/aaaa), séparées par des espaces, virgules ou retours à la ligne.</p>
+          <textarea id="payBulk" rows="4" placeholder="27/01/2027  25/02/2027  26/03/2027 …"></textarea>
+          <button class="btn ghost" id="payBulkBtn">Ajouter ces dates</button>
+        </details>
+      </div>
       <div class="card">
         <h2>Catégories</h2>
         <ul class="cat-list" id="catList"></ul>
@@ -147,7 +164,7 @@
           <li>Choisissez <strong>« Sur l'écran d'accueil »</strong>.</li>
         </ol>
       </div>
-      <p class="muted small center">Budget Famille · v1.3</p>
+      <p class="muted small center">Budget Famille · v1.4</p>
     </section>
   </main>
 

@@ -34,7 +34,7 @@ const DEFAULT_CATEGORIES = [
 const PALETTE = ['#0f766e', '#2563eb', '#7c3aed', '#db2777', '#d97706', '#0891b2', '#65a30d', '#dc2626', '#4f46e5', '#64748b'];
 
 function freshState() {
-  return { v: 6, currency: 'EUR', categories: structuredClone(DEFAULT_CATEGORIES), tx: [], budgets: {}, goals: [] };
+  return { v: 6, currency: 'EUR', categories: structuredClone(DEFAULT_CATEGORIES), tx: [], budgets: {}, goals: [], paydays: [] };
 }
 
 function load() {
@@ -93,7 +93,14 @@ function validate(s) {
     tx: s.tx.filter(t => t && Number.isFinite(t.amount) && /^\d{4}-\d{2}-\d{2}$/.test(t.date)),
     budgets: s.budgets && typeof s.budgets === 'object' ? s.budgets : {},
     goals: Array.isArray(s.goals) ? s.goals : [],
+    paydays: cleanPaydays(s.paydays),
   };
+}
+
+// Jours de paie : dates AAAA-MM-JJ valides, triées, sans doublon
+function cleanPaydays(list) {
+  if (!Array.isArray(list)) return [];
+  return [...new Set(list.filter(d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(new Date(d + 'T12:00:00'))))].sort();
 }
 
 function save() {
@@ -186,17 +193,49 @@ function applyRecurring() {
   return added;
 }
 
-// Occurrences futures d'une série jusqu'à la fin du mois `mk` (YYYY-MM)
-function upcomingIn(t, mk, after) {
+// Occurrences futures d'une série dans la période `per`, postérieures à `after`
+function upcomingIn(t, per, after) {
   const out = [];
   let cur = t;
   for (let g = 0; g < 240; g++) {
     const n = nextOccurrence(cur);
-    if (!n || n.date.slice(0, 7) > mk) break;
-    if (n.date.startsWith(mk) && n.date > after) out.push(n);
+    if (!n || n.date >= per.end) break;
+    if (n.date >= per.start && n.date > after) out.push(n);
     cur = { ...cur, ...n };
   }
   return out;
+}
+
+/* ========== Périodes de paie ========== */
+// Une période va du jour de paie (inclus) à la veille de la paie suivante : { start, end (exclu) }.
+// Sans jours de paie : mois calendaires. Avant la première ou après la dernière paie connue,
+// les périodes sont estimées d'un mois (estimated = true).
+const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return isoDate(d); };
+function addMonths(iso, n) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const t = new Date(y, m - 1 + n, 1);
+  return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(Math.min(d, daysIn(t.getFullYear(), t.getMonth())))}`;
+}
+const daysBetween = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000);
+
+function periodFor(iso) {
+  const pd = state.paydays || [];
+  if (!pd.length) {
+    const start = iso.slice(0, 8) + '01';
+    return { start, end: addMonths(start, 1), pay: false };
+  }
+  if (iso < pd[0]) { // avant la première paie connue
+    let k = 1;
+    while (addMonths(pd[0], -k) > iso && k < 600) k++;
+    return { start: addMonths(pd[0], -k), end: addMonths(pd[0], -(k - 1)), pay: true, estimated: true };
+  }
+  let i = 0;
+  while (i + 1 < pd.length && pd[i + 1] <= iso) i++;
+  if (i + 1 < pd.length) return { start: pd[i], end: pd[i + 1], pay: true };
+  // après la dernière paie connue : prochaine paie inconnue
+  let k = 0;
+  while (addMonths(pd[i], k + 1) <= iso && k < 600) k++;
+  return { start: addMonths(pd[i], k), end: addMonths(pd[i], k + 1), pay: true, estimated: true, unknownNext: true };
 }
 
 const FREQ_LABEL = { monthly: 'chaque mois', yearly: 'chaque année' };
@@ -209,7 +248,7 @@ function seriesTag(t) {
 }
 
 /* ========== Navigation ========== */
-let viewMonth = new Date(); viewMonth.setDate(1);
+let view = periodFor(todayIso());
 let txFilter = 'all';
 let currentView = 'home';
 
@@ -223,13 +262,13 @@ function setView(v) {
 }
 
 document.querySelectorAll('.tabbar button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
-$('#prevMonth').addEventListener('click', () => { viewMonth.setMonth(viewMonth.getMonth() - 1); render(); });
-$('#nextMonth').addEventListener('click', () => { viewMonth.setMonth(viewMonth.getMonth() + 1); render(); });
+$('#prevMonth').addEventListener('click', () => { view = periodFor(addDays(view.start, -1)); render(); });
+$('#nextMonth').addEventListener('click', () => { view = periodFor(view.end); render(); });
 
 /* ========== Rendu ========== */
+// Opérations de la période affichée
 function monthTx() {
-  const k = monthKey(viewMonth);
-  return state.tx.filter(t => t.date.startsWith(k));
+  return state.tx.filter(t => t.date >= view.start && t.date < view.end);
 }
 
 const sortTx = arr => arr.slice().sort((a, b) => b.date.localeCompare(a.date) || (b.created || 0) - (a.created || 0));
@@ -263,12 +302,12 @@ function renderHome() {
   const budgeted = state.categories.filter(c => forType(c, 'expense') && state.budgets[c.id]);
   const budgetLeft = budgeted.reduce((s, c) => s + Math.max(0, state.budgets[c.id] - (spent[c.id] || 0)), 0);
 
-  // Opérations récurrentes prévues plus tard dans le mois affiché (ex. salaire le 30)
-  const mk = monthKey(viewMonth), today = todayIso();
+  // Opérations récurrentes prévues plus tard dans la période affichée
+  const today = todayIso();
   let upInc = 0, upExp = 0;
   for (const t of state.tx) {
     if (!t.recurring) continue;
-    for (const n of upcomingIn(t, mk, today)) t.type === 'income' ? (upInc += n.amount) : (upExp += n.amount);
+    for (const n of upcomingIn(t, view, today)) t.type === 'income' ? (upInc += n.amount) : (upExp += n.amount);
   }
   const theo = remaining - budgetLeft + upInc - upExp;
   $('#theoBalance').textContent = fmt(theo);
@@ -277,13 +316,24 @@ function renderHome() {
   calc += `<li><span>Budgets non encore dépensés</span><span>${fmt(-budgetLeft)}</span></li>`;
   if (upInc) calc += `<li><span>Rentrées prévues à venir</span><span>${fmt(upInc, true)}</span></li>`;
   if (upExp) calc += `<li><span>Prélèvements et échéances à venir</span><span>${fmt(-upExp, true)}</span></li>`;
-  calc += `<li class="sum"><span>Fin de mois</span><span>${fmt(theo)}</span></li>`;
+  calc += `<li class="sum"><span>${view.pay ? 'Veille de la paie' : 'Fin de mois'}</span><span>${fmt(theo)}</span></li>`;
   $('#theoCalc').innerHTML = calc;
 
-  const now = new Date();
-  const isCurrent = mk === monthKey(now);
-  const left = daysIn(now.getFullYear(), now.getMonth()) - now.getDate();
-  $('#daysLeft').textContent = isCurrent ? (left === 0 ? 'Dernier jour' : `${left} jour${left > 1 ? 's' : ''} restant${left > 1 ? 's' : ''}`) : '';
+  // Libellés et compte à rebours selon le mode (paie ou mois calendaire)
+  $('#balLabel').textContent = view.pay ? 'Solde restant depuis la paie' : 'Solde restant ce mois';
+  $('#theoLabel').textContent = view.pay ? 'Solde théorique avant la prochaine paie' : 'Solde théorique fin de mois';
+  $('#theoHint').textContent = view.pay
+    ? 'Ce qu\'il vous restera la veille de la paie si tous vos budgets sont entièrement dépensés.'
+    : 'Ce qu\'il vous restera si tous vos budgets sont entièrement dépensés.';
+  const isCurrent = today >= view.start && today < view.end;
+  const left = daysBetween(today, view.end); // jours jusqu'à la paie (ou au 1er du mois suivant)
+  let pill = '';
+  if (isCurrent) {
+    if (view.unknownNext) pill = 'Prochaine paie non renseignée';
+    else if (view.pay) pill = left === 1 ? 'Paie demain' : `Paie dans ${left} jours`;
+    else pill = left === 1 ? 'Dernier jour' : left === 2 ? '1 jour restant' : `${left - 1} jours restants`;
+  }
+  $('#daysLeft').textContent = pill;
 
   // Liste des budgets sur l'accueil : budgets définis + favoris à définir
   const shown = state.categories.filter(c => forType(c, 'expense') && (state.budgets[c.id] || FEATURED.includes(c.id)));
@@ -395,7 +445,74 @@ function renderBudget() {
   }).join('') : '<li class="empty" style="border:0;cursor:default">Planifiez un projet : vacances, voiture, fonds d\'urgence…</li>';
 }
 
+function renderPaydays() {
+  const pd = state.paydays, today = todayIso();
+  const next = pd.find(d => d > today);
+  let html = '', year = '';
+  for (const d of pd) {
+    if (d.slice(0, 4) !== year) { year = d.slice(0, 4); html += `<li class="yr">${year}</li>`; }
+    const cls = d === next ? 'next' : d <= today ? 'past' : '';
+    const txt = new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+    html += `<li class="${cls}"><span>${txt}</span><button class="x" data-pay="${d}" aria-label="Supprimer le ${txt}">×</button></li>`;
+  }
+  $('#payList').innerHTML = html;
+  const warn = $('#payWarn');
+  warn.hidden = true;
+  if (pd.length && !next) {
+    warn.hidden = false;
+    warn.textContent = 'Aucune paie à venir n\'est renseignée : la période en cours est estimée à un mois. Ajoutez vos prochaines dates.';
+  } else if (next && daysBetween(today, pd[pd.length - 1]) < 45) {
+    warn.hidden = false;
+    warn.textContent = 'Votre dernière date de paie approche : pensez à saisir les dates suivantes.';
+  }
+}
+
+function setPaydays(list, msg) {
+  state.paydays = cleanPaydays(list);
+  save();
+  view = periodFor(todayIso());
+  render();
+  if (msg) toast(msg);
+}
+
+// « 27/01/2027, 25/02 » → dates ISO ; une date sans année prend l'année de la précédente (sinon l'année en cours)
+function parsePaydays(text) {
+  const out = [];
+  let lastYear = new Date().getFullYear();
+  const re = /(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{2,4}))?/g;
+  let m;
+  while ((m = re.exec(text))) {
+    let y, mo, d;
+    if (m[1]) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+    else { d = +m[4]; mo = +m[5]; y = m[6] ? (+m[6] < 100 ? 2000 + +m[6] : +m[6]) : lastYear; }
+    if (mo < 1 || mo > 12 || d < 1 || d > daysIn(y, mo - 1)) continue;
+    lastYear = y;
+    out.push(`${y}-${pad(mo)}-${pad(d)}`);
+  }
+  return out;
+}
+
+$('#payAdd').addEventListener('click', () => {
+  const d = $('#payDate').value;
+  if (!d) { toast('Choisissez une date'); return; }
+  if (state.paydays.includes(d)) { toast('Cette date est déjà enregistrée'); return; }
+  setPaydays([...state.paydays, d], 'Jour de paie ajouté');
+  $('#payDate').value = '';
+});
+$('#payBulkBtn').addEventListener('click', () => {
+  const found = parsePaydays($('#payBulk').value);
+  if (!found.length) { toast('Aucune date reconnue (format jj/mm/aaaa)'); return; }
+  const added = found.filter(d => !state.paydays.includes(d)).length;
+  setPaydays([...state.paydays, ...found], `${added} date${added > 1 ? 's' : ''} ajoutée${added > 1 ? 's' : ''}`);
+  $('#payBulk').value = '';
+});
+$('#payList').addEventListener('click', e => {
+  const b = e.target.closest('[data-pay]'); if (!b) return;
+  setPaydays(state.paydays.filter(d => d !== b.dataset.pay), 'Jour de paie supprimé');
+});
+
 function renderSettings() {
+  renderPaydays();
   $('#currency').value = state.currency;
   $('#catList').innerHTML = state.categories.map(c =>
     `<li data-cat="${esc(c.id)}"><span class="tx-ico" style="background:${esc(c.color)}22;width:32px;height:32px">${esc(c.icon)}</span><span>${esc(c.name)}${c.subs?.length ? `<br><span class="muted small">${c.subs.map(x => esc(x.icon + ' ' + x.name)).join(' · ')}</span>` : ''}</span><span class="k">${TYPE_LABEL[c.type] || 'Dépense'}</span></li>`
@@ -404,8 +521,19 @@ function renderSettings() {
   $('#installHelp').hidden = !!standalone;
 }
 
+function periodLabel(per) {
+  const d = iso => new Date(iso + 'T12:00:00');
+  if (!per.pay) return d(per.start).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+  const last = addDays(per.end, -1);
+  const opt = { day: 'numeric', month: 'short' };
+  const sameYear = per.start.slice(0, 4) === last.slice(0, 4);
+  return `${d(per.start).toLocaleDateString('fr-FR', sameYear ? opt : { ...opt, year: 'numeric' })} – ${d(last).toLocaleDateString('fr-FR', { ...opt, year: 'numeric' })}${per.estimated ? ' *' : ''}`;
+}
+
 function render() {
-  $('#monthLabel').textContent = viewMonth.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+  $('#monthLabel').textContent = periodLabel(view);
+  $('#monthLabel').classList.toggle('period', view.pay);
+  $('#budgetsTitle').textContent = view.pay ? 'Budgets par période de paie' : 'Budgets mensuels';
   ({ home: renderHome, tx: renderTx, budget: renderBudget, settings: renderSettings })[currentView]();
 }
 
@@ -464,7 +592,7 @@ function openTx(id = null, preset = {}) {
   setTxType(t ? t.type : (preset.type || 'expense'), t ? t.cat : preset.cat, t ? t.sub : null);
   $('#txAmount').value = t ? centsToInput(t.amount) : '';
   // Par défaut : aujourd'hui si on regarde le mois courant, sinon le 1er du mois affiché
-  const def = monthKey(viewMonth) === todayIso().slice(0, 7) ? todayIso() : monthKey(viewMonth) + '-01';
+  const def = todayIso() >= view.start && todayIso() < view.end ? todayIso() : view.start;
   $('#txDate').value = t ? t.date : def;
   $('#txNote').value = t ? (t.note || '') : '';
   $('#txEnd').value = t?.rend || '';
@@ -633,7 +761,7 @@ function budgetPrompt(catId) {
   const c = catById(catId), cur = state.budgets[c.id];
   openPrompt({
     title: `Budget · ${c.name}`,
-    fields: [{ name: 'amount', label: 'Montant mensuel', numeric: true, value: cur ? centsToInput(cur) : '', placeholder: '0,00' }],
+    fields: [{ name: 'amount', label: state.paydays.length ? 'Montant par période de paie' : 'Montant mensuel', numeric: true, value: cur ? centsToInput(cur) : '', placeholder: '0,00' }],
     onSubmit: v => {
       if (!v.amount.trim()) { delete state.budgets[c.id]; return; }
       const a = parseAmount(v.amount); if (!a) { toast('Montant invalide'); return false; }
@@ -747,14 +875,14 @@ $('#importJson').addEventListener('change', async e => {
   try {
     const data = validate(JSON.parse(await f.text()));
     if (!confirm(`Restaurer ${data.tx.length} opérations ? Les données actuelles seront remplacées.`)) return;
-    state = data; save(); render(); toast('Sauvegarde restaurée');
+    state = data; save(); view = periodFor(todayIso()); render(); toast('Sauvegarde restaurée');
   } catch (err) { toast('Fichier invalide'); }
   finally { e.target.value = ''; }
 });
 
 $('#resetAll').addEventListener('click', () => {
   if (!confirm('Effacer toutes les données ? Cette action est définitive.')) return;
-  state = freshState(); save(); render(); toast('Données effacées');
+  state = freshState(); save(); view = periodFor(todayIso()); render(); toast('Données effacées');
 });
 
 /* ========== Démarrage ========== */
