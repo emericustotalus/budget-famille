@@ -25,8 +25,8 @@ sans App Store ni Mac. Elle s'installe depuis Safari et fonctionne hors ligne.
 > (le fichier peut être enregistré dans Fichiers / iCloud Drive).
 
 ## Publication
-Le workflow `.github/workflows/pages.yml` publie le site sur GitHub Pages à chaque push sur `main`
-(réglage du dépôt : **Settings → Pages → Source : GitHub Actions**).
+Le site est publié par GitHub Pages depuis la branche **`gh-pages`**.
+Pour publier une mise à jour : `git push origin main` puis `git push origin main:gh-pages`.
 
 ## Développement local
 ```sh
