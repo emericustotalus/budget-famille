@@ -9,6 +9,11 @@ const DEFAULT_CATEGORIES = [
   { id: 'babysitter', name: 'Baby-sitter', icon: '👶', color: '#db2777', type: 'expense' },
   { id: 'carburant', name: 'Carburant', icon: '⛽', color: '#7c3aed', type: 'expense' },
   { id: 'logement', name: 'Logement', icon: '🏠', color: '#2563eb', type: 'expense' },
+  { id: 'alimentation', name: 'Alimentation', icon: '🍴', color: '#ea580c', type: 'expense', subs: [
+    { id: 'fastfood', name: 'Fast food', icon: '🍔' },
+    { id: 'sucre', name: 'Plaisirs sucrés', icon: '🍩' },
+    { id: 'resto', name: 'Resto', icon: '🍽️' },
+  ] },
   { id: 'abonnements', name: 'Abonnements', icon: '📺', color: '#e11d48', type: 'expense' },
   { id: 'factures', name: 'Factures', icon: '💡', color: '#0891b2', type: 'expense' },
   { id: 'transport', name: 'Transport', icon: '🚗', color: '#4f46e5', type: 'expense' },
@@ -22,7 +27,7 @@ const DEFAULT_CATEGORIES = [
 const PALETTE = ['#0f766e', '#2563eb', '#7c3aed', '#db2777', '#d97706', '#0891b2', '#65a30d', '#dc2626', '#4f46e5', '#64748b'];
 
 function freshState() {
-  return { v: 3, currency: 'EUR', categories: structuredClone(DEFAULT_CATEGORIES), tx: [], budgets: {}, goals: [] };
+  return { v: 4, currency: 'EUR', categories: structuredClone(DEFAULT_CATEGORIES), tx: [], budgets: {}, goals: [] };
 }
 
 function load() {
@@ -54,8 +59,12 @@ function validate(s) {
   if ((s.v || 1) < 3 && !s.categories.some(c => c.id === 'abonnements')) {
     s.categories.push(structuredClone(DEFAULT_CATEGORIES.find(c => c.id === 'abonnements')));
   }
+  // Migration v3 → v4 : ajout Alimentation (Fast food, Plaisirs sucrés, Resto)
+  if ((s.v || 1) < 4 && !s.categories.some(c => c.id === 'alimentation')) {
+    s.categories.push(structuredClone(DEFAULT_CATEGORIES.find(c => c.id === 'alimentation')));
+  }
   return {
-    v: 3,
+    v: 4,
     currency: typeof s.currency === 'string' ? s.currency : 'EUR',
     categories: s.categories,
     tx: s.tx.filter(t => t && Number.isFinite(t.amount) && /^\d{4}-\d{2}-\d{2}$/.test(t.date)),
@@ -97,6 +106,7 @@ function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+const subOf = (cat, sub) => (sub && catById(cat).subs?.find(x => x.id === sub)) || null;
 const catById = id => state.categories.find(c => c.id === id) || { id, name: 'Sans catégorie', icon: '❔', color: '#94a3b8', type: 'expense' };
 
 let toastTimer;
@@ -199,13 +209,13 @@ function monthTx() {
 const sortTx = arr => arr.slice().sort((a, b) => b.date.localeCompare(a.date) || (b.created || 0) - (a.created || 0));
 
 function txItem(t) {
-  const c = catById(t.cat);
+  const c = catById(t.cat), sc = subOf(t.cat, t.sub);
   const amt = t.type === 'expense' ? -t.amount : t.amount;
   const d = new Date(t.date + 'T12:00:00');
   return `<li data-id="${esc(t.id)}">
-    <div class="tx-ico" style="background:${esc(c.color)}22">${esc(c.icon)}</div>
-    <div class="tx-main"><div class="t">${esc(t.note || c.name)}${seriesTag(t)}</div>
-      <div class="s">${esc(c.name)} · ${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}</div></div>
+    <div class="tx-ico" style="background:${esc(c.color)}22">${esc(sc ? sc.icon : c.icon)}</div>
+    <div class="tx-main"><div class="t">${esc(t.note || (sc ? sc.name : c.name))}${seriesTag(t)}</div>
+      <div class="s">${esc(c.name)}${sc ? ' › ' + esc(sc.name) : ''} · ${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}</div></div>
     <div class="tx-amt ${amt < 0 ? 'neg' : 'pos'}">${fmt(amt, true)}</div>
   </li>`;
 }
@@ -283,7 +293,7 @@ function renderTx() {
   const q = $('#search').value.trim().toLowerCase();
   let txs = monthTx();
   if (txFilter !== 'all') txs = txs.filter(t => t.type === txFilter);
-  if (q) txs = txs.filter(t => (t.note || '').toLowerCase().includes(q) || catById(t.cat).name.toLowerCase().includes(q));
+  if (q) txs = txs.filter(t => (t.note || '').toLowerCase().includes(q) || catById(t.cat).name.toLowerCase().includes(q) || (subOf(t.cat, t.sub)?.name || '').toLowerCase().includes(q));
   txs = sortTx(txs);
   let html = '', lastDay = '';
   for (const t of txs) {
@@ -297,7 +307,7 @@ function renderTx() {
 }
 
 // Budgets mis en avant sur l'accueil même s'ils ne sont pas encore définis
-const FEATURED = ['loisirs', 'alim', 'babysitter', 'carburant', 'abonnements'];
+const FEATURED = ['loisirs', 'alim', 'alimentation', 'babysitter', 'carburant', 'abonnements'];
 
 function spentByCat(txs) {
   const spent = {};
@@ -305,17 +315,26 @@ function spentByCat(txs) {
   return spent;
 }
 
+// Détail des dépenses du mois par sous-catégorie, ex. « 🍔 Fast food 12 € · 🍽️ Resto 40 € »
+function subDetail(c) {
+  if (!c.subs?.length) return '';
+  const by = {};
+  monthTx().filter(t => t.type === 'expense' && t.cat === c.id && t.sub).forEach(t => { by[t.sub] = (by[t.sub] || 0) + t.amount; });
+  const parts = c.subs.filter(x => by[x.id]).map(x => `${esc(x.icon)} ${esc(x.name)} ${fmt(by[x.id])}`);
+  return parts.length ? `<div class="bl-subs">${parts.join(' · ')}</div>` : '';
+}
+
 function budgetRow(c, s, home = false) {
   const b = state.budgets[c.id] || 0;
   if (!b) {
     const right = s ? `${fmt(s)} · Définir un budget` : 'Définir un budget';
-    return `<li data-cat="${esc(c.id)}" class="todo"><div class="bl-head"><span>${esc(c.icon)} ${esc(c.name)}</span><span class="r">${right}</span></div></li>`;
+    return `<li data-cat="${esc(c.id)}" class="todo"><div class="bl-head"><span>${esc(c.icon)} ${esc(c.name)}</span><span class="r">${right}</span></div>${subDetail(c)}</li>`;
   }
   const pct = Math.min(100, (s / b) * 100);
   const cls = s > b ? 'over' : pct > 80 ? 'warn' : '';
   const sub = s > b ? `Dépassé de ${fmt(s - b)}` : `Reste ${fmt(b - s)}`;
   return `<li data-cat="${esc(c.id)}" data-has="1"><div class="bl-head"><span>${esc(c.icon)} ${esc(c.name)}</span><span class="r">${fmt(s)} / ${fmt(b)}</span></div>
-    <div class="bar"><i class="${cls}" style="width:${pct}%"></i></div><div class="bl-sub ${s > b ? 'over' : ''}">${sub}</div></li>`;
+    <div class="bar"><i class="${cls}" style="width:${pct}%"></i></div><div class="bl-sub ${s > b ? 'over' : ''}">${sub}</div>${subDetail(c)}</li>`;
 }
 
 function renderBudget() {
@@ -353,7 +372,7 @@ function renderBudget() {
 function renderSettings() {
   $('#currency').value = state.currency;
   $('#catList').innerHTML = state.categories.map(c =>
-    `<li data-cat="${esc(c.id)}"><span class="tx-ico" style="background:${esc(c.color)}22;width:32px;height:32px">${esc(c.icon)}</span>${esc(c.name)}<span class="k">${c.type === 'income' ? 'Revenu' : 'Dépense'}</span></li>`
+    `<li data-cat="${esc(c.id)}"><span class="tx-ico" style="background:${esc(c.color)}22;width:32px;height:32px">${esc(c.icon)}</span><span>${esc(c.name)}${c.subs?.length ? `<br><span class="muted small">${c.subs.map(x => esc(x.icon + ' ' + x.name)).join(' · ')}</span>` : ''}</span><span class="k">${c.type === 'income' ? 'Revenu' : 'Dépense'}</span></li>`
   ).join('');
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   $('#installHelp').hidden = !!standalone;
@@ -366,25 +385,43 @@ function render() {
 
 /* ========== Feuille opération ========== */
 const txDialog = $('#txDialog');
-let editingId = null, txType = 'expense', txCat = null;
+let editingId = null, txType = 'expense', txCat = null, txSub = null;
 
-function selectCat(id) {
+function selectCat(id, sub = null) {
   txCat = id;
   document.querySelectorAll('#txCats .chip').forEach(b => {
     const on = b.dataset.cat === id;
     b.classList.toggle('on', on);
     b.setAttribute('aria-checked', on);
   });
+  const subs = catById(id).subs || [];
+  $('#txSubsBox').hidden = !subs.length;
+  $('#txSubs').innerHTML = subs.map(x =>
+    `<button type="button" class="chip" role="radio" data-sub="${esc(x.id)}"><span class="e">${esc(x.icon)}</span>${esc(x.name)}</button>`).join('');
+  selectSub(subs.some(x => x.id === sub) ? sub : null);
 }
 
-function setTxType(t, cat = null) {
+function selectSub(id) {
+  txSub = id;
+  document.querySelectorAll('#txSubs .chip').forEach(b => {
+    const on = b.dataset.sub === id;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', on);
+  });
+}
+$('#txSubs').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  selectSub(txSub === b.dataset.sub ? null : b.dataset.sub); // toucher à nouveau = désélectionner
+});
+
+function setTxType(t, cat = null, sub = null) {
   txType = t;
   document.querySelectorAll('#txType button').forEach(b => b.classList.toggle('on', b.dataset.v === t));
   const cats = state.categories.filter(c => c.type === t);
   $('#txCats').innerHTML = cats.map(c =>
     `<button type="button" class="chip" role="radio" data-cat="${esc(c.id)}"><span class="e">${esc(c.icon)}</span>${esc(c.name)}</button>`).join('');
   const keep = cat || txCat;
-  selectCat(cats.some(c => c.id === keep) ? keep : cats[0]?.id);
+  selectCat(cats.some(c => c.id === keep) ? keep : cats[0]?.id, sub);
 }
 
 $('#txCats').addEventListener('click', e => {
@@ -396,7 +433,7 @@ function openTx(id = null, preset = {}) {
   const t = id ? state.tx.find(x => x.id === id) : null;
   $('#txDialogTitle').textContent = t ? 'Modifier' : (preset.cat ? catById(preset.cat).name : (preset.type === 'income' ? 'Nouvelle rentrée' : 'Nouvelle dépense'));
   txCat = null;
-  setTxType(t ? t.type : (preset.type || 'expense'), t ? t.cat : preset.cat);
+  setTxType(t ? t.type : (preset.type || 'expense'), t ? t.cat : preset.cat, t ? t.sub : null);
   $('#txAmount').value = t ? centsToInput(t.amount) : '';
   // Par défaut : aujourd'hui si on regarde le mois courant, sinon le 1er du mois affiché
   const def = monthKey(viewMonth) === todayIso().slice(0, 7) ? todayIso() : monthKey(viewMonth) + '-01';
@@ -479,7 +516,7 @@ $('#txForm').addEventListener('submit', e => {
   const rend = $('#txEnd').value;
   const repeats = txRepeat === 'monthly' || txRepeat === 'yearly';
   if (repeats && rend && rend < date) { e.preventDefault(); toast('La date de fin doit être après la date de début'); return; }
-  const base = { type: txType, amount, cat: txCat, date, note: $('#txNote').value.trim() };
+  const base = { type: txType, amount, cat: txCat, sub: txSub || undefined, date, note: $('#txNote').value.trim() };
   const t = editingId ? state.tx.find(x => x.id === editingId) : null;
   const seriesLocked = t && (t.inst || (t.rid && !t.recurring));
 
@@ -604,6 +641,18 @@ $('#goalList').addEventListener('click', e => {
 });
 
 // Catégories
+// « 🍔 Fast food, Resto » → [{id, name, icon}] ; garde l'identifiant d'une sous-catégorie au même nom
+function parseSubs(text, old) {
+  const out = [];
+  for (const raw of String(text || '').split(',')) {
+    const m = raw.trim().match(/^(\p{Extended_Pictographic}[\uFE0F\u200D\p{Extended_Pictographic}]*)?\s*(.*)$/u);
+    const name = (m[2] || '').trim();
+    if (!name || out.some(x => x.name.toLowerCase() === name.toLowerCase())) continue;
+    const prev = old.find(x => x.name.toLowerCase() === name.toLowerCase());
+    out.push({ id: prev?.id || uid(), name, icon: m[1] || prev?.icon || '•' });
+  }
+  return out;
+}
 function catPrompt(c) {
   openPrompt({
     title: c ? 'Modifier la catégorie' : 'Nouvelle catégorie',
@@ -611,10 +660,12 @@ function catPrompt(c) {
       { name: 'icon', label: 'Emoji', value: c?.icon || '📁', max: 4 },
       { name: 'name', label: 'Nom', value: c?.name, placeholder: 'Ex. Enfants' },
       { name: 'type', type: 'select', label: 'Type', value: c?.type || 'expense', options: [['expense', 'Dépense'], ['income', 'Revenu']] },
+      { name: 'subs', label: 'Sous-catégories, séparées par des virgules (facultatif)', max: 300,
+        value: (c?.subs || []).map(x => `${x.icon} ${x.name}`).join(', '), placeholder: 'Ex. 🍔 Fast food, 🍽️ Resto' },
     ],
     onSubmit: v => {
       if (!v.name.trim()) { toast('Nom requis'); return false; }
-      const data = { name: v.name.trim(), icon: v.icon.trim() || '📁', type: v.type };
+      const data = { name: v.name.trim(), icon: v.icon.trim() || '📁', type: v.type, subs: parseSubs(v.subs, c?.subs || []) };
       if (c) Object.assign(c, data);
       else state.categories.push({ id: uid(), color: PALETTE[state.categories.length % PALETTE.length], ...data });
     },
@@ -655,9 +706,9 @@ $('#exportJson').addEventListener('click', () => {
 
 $('#exportCsv').addEventListener('click', () => {
   const q = s => `"${String(s ?? '').replace(/"/g, '""')}"`;
-  const rows = [['Date', 'Type', 'Catégorie', 'Note', 'Montant'].join(';')];
+  const rows = [['Date', 'Type', 'Catégorie', 'Sous-catégorie', 'Note', 'Montant'].join(';')];
   for (const t of sortTx(state.tx)) {
-    rows.push([t.date, t.type === 'income' ? 'Revenu' : 'Dépense', q(catById(t.cat).name), q(t.note),
+    rows.push([t.date, t.type === 'income' ? 'Revenu' : 'Dépense', q(catById(t.cat).name), q(subOf(t.cat, t.sub)?.name), q(t.note),
       ((t.type === 'income' ? 1 : -1) * t.amount / 100).toFixed(2).replace('.', ',')].join(';'));
   }
   download(`budget-famille-operations-${todayIso()}.csv`, '﻿' + rows.join('\n'), 'text/csv');
