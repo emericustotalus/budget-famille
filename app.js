@@ -14,6 +14,10 @@ const DEFAULT_CATEGORIES = [
     { id: 'sucre', name: 'Plaisirs sucrés', icon: '🍩' },
     { id: 'resto', name: 'Resto', icon: '🍽️' },
   ] },
+  { id: 'virement', name: 'Virement', icon: '🔄', color: '#0284c7', type: 'both', subs: [
+    { id: 'perso', name: 'Perso', icon: '👤' },
+    { id: 'remboursement', name: 'Remboursement', icon: '↩️' },
+  ] },
   { id: 'abonnements', name: 'Abonnements', icon: '📺', color: '#e11d48', type: 'expense' },
   { id: 'factures', name: 'Factures', icon: '💡', color: '#0891b2', type: 'expense' },
   { id: 'transport', name: 'Transport', icon: '🚗', color: '#4f46e5', type: 'expense', subs: [
@@ -30,7 +34,7 @@ const DEFAULT_CATEGORIES = [
 const PALETTE = ['#0f766e', '#2563eb', '#7c3aed', '#db2777', '#d97706', '#0891b2', '#65a30d', '#dc2626', '#4f46e5', '#64748b'];
 
 function freshState() {
-  return { v: 5, currency: 'EUR', categories: structuredClone(DEFAULT_CATEGORIES), tx: [], budgets: {}, goals: [] };
+  return { v: 6, currency: 'EUR', categories: structuredClone(DEFAULT_CATEGORIES), tx: [], budgets: {}, goals: [] };
 }
 
 function load() {
@@ -78,8 +82,12 @@ function validate(s) {
       }
     }
   }
+  // Migration v5 → v6 : catégorie Virement (dépense et rentrée) avec Perso et Remboursement
+  if ((s.v || 1) < 6 && !s.categories.some(c => c.id === 'virement')) {
+    s.categories.push(structuredClone(DEFAULT_CATEGORIES.find(c => c.id === 'virement')));
+  }
   return {
-    v: 5,
+    v: 6,
     currency: typeof s.currency === 'string' ? s.currency : 'EUR',
     categories: s.categories,
     tx: s.tx.filter(t => t && Number.isFinite(t.amount) && /^\d{4}-\d{2}-\d{2}$/.test(t.date)),
@@ -122,6 +130,9 @@ function esc(s) {
 }
 
 const subOf = (cat, sub) => (sub && catById(cat).subs?.find(x => x.id === sub)) || null;
+// Catégorie utilisable pour ce type d'opération (« both » = dépense et rentrée)
+const forType = (c, t) => c.type === t || c.type === 'both';
+const TYPE_LABEL = { expense: 'Dépense', income: 'Revenu', both: 'Dépense et rentrée' };
 const catById = id => state.categories.find(c => c.id === id) || { id, name: 'Sans catégorie', icon: '❔', color: '#94a3b8', type: 'expense' };
 
 let toastTimer;
@@ -249,7 +260,7 @@ function renderHome() {
 
   // Budgets : dépensé vs alloué
   const spent = spentByCat(txs);
-  const budgeted = state.categories.filter(c => c.type === 'expense' && state.budgets[c.id]);
+  const budgeted = state.categories.filter(c => forType(c, 'expense') && state.budgets[c.id]);
   const budgetLeft = budgeted.reduce((s, c) => s + Math.max(0, state.budgets[c.id] - (spent[c.id] || 0)), 0);
 
   // Opérations récurrentes prévues plus tard dans le mois affiché (ex. salaire le 30)
@@ -275,7 +286,7 @@ function renderHome() {
   $('#daysLeft').textContent = isCurrent ? (left === 0 ? 'Dernier jour' : `${left} jour${left > 1 ? 's' : ''} restant${left > 1 ? 's' : ''}`) : '';
 
   // Liste des budgets sur l'accueil : budgets définis + favoris à définir
-  const shown = state.categories.filter(c => c.type === 'expense' && (state.budgets[c.id] || FEATURED.includes(c.id)));
+  const shown = state.categories.filter(c => forType(c, 'expense') && (state.budgets[c.id] || FEATURED.includes(c.id)));
   $('#homeBudgets').innerHTML = shown.map(c => budgetRow(c, spent[c.id] || 0, true)).join('');
 
   // Donut
@@ -354,7 +365,7 @@ function budgetRow(c, s, home = false) {
 
 function renderBudget() {
   const spent = spentByCat(monthTx());
-  const cats = state.categories.filter(c => c.type === 'expense');
+  const cats = state.categories.filter(c => forType(c, 'expense'));
   $('#budgetList').innerHTML = cats.map(c => budgetRow(c, spent[c.id] || 0)).join('');
 
   // Séries en cours, triées par prochaine date
@@ -387,7 +398,7 @@ function renderBudget() {
 function renderSettings() {
   $('#currency').value = state.currency;
   $('#catList').innerHTML = state.categories.map(c =>
-    `<li data-cat="${esc(c.id)}"><span class="tx-ico" style="background:${esc(c.color)}22;width:32px;height:32px">${esc(c.icon)}</span><span>${esc(c.name)}${c.subs?.length ? `<br><span class="muted small">${c.subs.map(x => esc(x.icon + ' ' + x.name)).join(' · ')}</span>` : ''}</span><span class="k">${c.type === 'income' ? 'Revenu' : 'Dépense'}</span></li>`
+    `<li data-cat="${esc(c.id)}"><span class="tx-ico" style="background:${esc(c.color)}22;width:32px;height:32px">${esc(c.icon)}</span><span>${esc(c.name)}${c.subs?.length ? `<br><span class="muted small">${c.subs.map(x => esc(x.icon + ' ' + x.name)).join(' · ')}</span>` : ''}</span><span class="k">${TYPE_LABEL[c.type] || 'Dépense'}</span></li>`
   ).join('');
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   $('#installHelp').hidden = !!standalone;
@@ -432,11 +443,13 @@ $('#txSubs').addEventListener('click', e => {
 function setTxType(t, cat = null, sub = null) {
   txType = t;
   document.querySelectorAll('#txType button').forEach(b => b.classList.toggle('on', b.dataset.v === t));
-  const cats = state.categories.filter(c => c.type === t);
+  const cats = state.categories.filter(c => forType(c, t));
   $('#txCats').innerHTML = cats.map(c =>
     `<button type="button" class="chip" role="radio" data-cat="${esc(c.id)}"><span class="e">${esc(c.icon)}</span>${esc(c.name)}</button>`).join('');
   const keep = cat || txCat;
-  selectCat(cats.some(c => c.id === keep) ? keep : cats[0]?.id, sub);
+  // Même catégorie conservée (ex. Virement en passant de Dépense à Rentrée) : on garde aussi la sous-catégorie
+  const keepSub = sub || (!cat && keep === txCat ? txSub : null);
+  selectCat(cats.some(c => c.id === keep) ? keep : cats[0]?.id, keepSub);
 }
 
 $('#txCats').addEventListener('click', e => {
@@ -674,7 +687,7 @@ function catPrompt(c) {
     fields: [
       { name: 'icon', label: 'Emoji', value: c?.icon || '📁', max: 4 },
       { name: 'name', label: 'Nom', value: c?.name, placeholder: 'Ex. Enfants' },
-      { name: 'type', type: 'select', label: 'Type', value: c?.type || 'expense', options: [['expense', 'Dépense'], ['income', 'Revenu']] },
+      { name: 'type', type: 'select', label: 'Type', value: c?.type || 'expense', options: [['expense', 'Dépense'], ['income', 'Revenu'], ['both', 'Dépense et rentrée']] },
       { name: 'subs', label: 'Sous-catégories, séparées par des virgules (facultatif)', max: 300,
         value: (c?.subs || []).map(x => `${x.icon} ${x.name}`).join(', '), placeholder: 'Ex. 🍔 Fast food, 🍽️ Resto' },
     ],

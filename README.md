@@ -9,6 +9,7 @@ sans App Store ni Mac. Elle s'installe depuis Safari et fonctionne hors ligne.
   budgets du mois (Courses, Alimentation, Loisirs, Baby-sitter, Carburant, Abonnements…) : toucher un budget ajoute une dépense dedans.
 - **Sous-catégories** : **Alimentation** contient 🍔 Fast food, 🍩 Plaisirs sucrés et 🍽️ Resto ;
   **Transport** contient 🛡️ Assurances et 🔧 Entretien.
+  **Virement** (👤 Perso, ↩️ Remboursement) est proposé à la fois en dépense et en rentrée.
   Elles comptent dans le budget de leur catégorie, avec le détail par sous-catégorie.
   Toute catégorie peut en avoir (Réglages → Catégories).
 - **Opérations** : ajout en 2 gestes (montant + catégorie en icône), modification, suppression, recherche, filtre dépenses / rentrées.
