@@ -21,9 +21,9 @@ const DEFAULT_CATEGORIES = [
   { id: 'abonnements', name: 'Abonnements', icon: '📺', color: '#e11d48', type: 'expense' },
   { id: 'factures', name: 'Factures', icon: '💡', color: '#0891b2', type: 'expense' },
   { id: 'transport', name: 'Transport', icon: '🚗', color: '#4f46e5', type: 'expense', subs: [
-    { id: 'assurances', name: 'Assurances', icon: '🛡️' },
     { id: 'entretien', name: 'Entretien', icon: '🔧' },
   ] },
+  { id: 'assurances', name: 'Assurances', icon: '🛡️', color: '#9333ea', type: 'expense' },
   { id: 'sante', name: 'Santé', icon: '💊', color: '#dc2626', type: 'expense' },
   { id: 'dons', name: 'Dons', icon: '🤝', color: '#65a30d', type: 'expense' },
   { id: 'autre', name: 'Autre', icon: '📦', color: '#64748b', type: 'expense' },
@@ -34,7 +34,7 @@ const DEFAULT_CATEGORIES = [
 const PALETTE = ['#0f766e', '#2563eb', '#7c3aed', '#db2777', '#d97706', '#0891b2', '#65a30d', '#dc2626', '#4f46e5', '#64748b'];
 
 function freshState() {
-  return { v: 6, currency: 'EUR', categories: structuredClone(DEFAULT_CATEGORIES), tx: [], budgets: {}, goals: [], paydays: [] };
+  return { v: 7, currency: 'EUR', categories: structuredClone(DEFAULT_CATEGORIES), tx: [], budgets: {}, goals: [], paydays: [] };
 }
 
 function load() {
@@ -86,8 +86,20 @@ function validate(s) {
   if ((s.v || 1) < 6 && !s.categories.some(c => c.id === 'virement')) {
     s.categories.push(structuredClone(DEFAULT_CATEGORIES.find(c => c.id === 'virement')));
   }
+  // Migration v6 → v7 : Assurances devient une catégorie principale (elle était sous Transport)
+  if ((s.v || 1) < 7) {
+    if (!s.categories.some(c => c.id === 'assurances')) {
+      s.categories.push(structuredClone(DEFAULT_CATEGORIES.find(c => c.id === 'assurances')));
+    }
+    const tr = s.categories.find(c => c.id === 'transport');
+    const old = tr?.subs?.find(x => x.id === 'assurances' || x.name.toLowerCase() === 'assurances');
+    if (old) {
+      tr.subs = tr.subs.filter(x => x !== old);
+      for (const t of s.tx) if (t.cat === 'transport' && t.sub === old.id) { t.cat = 'assurances'; delete t.sub; }
+    }
+  }
   return {
-    v: 6,
+    v: 7,
     currency: typeof s.currency === 'string' ? s.currency : 'EUR',
     categories: s.categories,
     tx: s.tx.filter(t => t && Number.isFinite(t.amount) && /^\d{4}-\d{2}-\d{2}$/.test(t.date)),
